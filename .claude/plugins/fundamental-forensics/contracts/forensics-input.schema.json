@@ -1,33 +1,43 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "FundamentalForensicsInput",
+  "title": "FundamentalForensicsInputV2",
   "type": "object",
   "required": ["symbol", "market", "signals"],
   "properties": {
+    "schema_version": {"type": "string", "default": "2.0.0"},
     "as_of_date": {"type": "string", "format": "date"},
     "symbol": {"type": "string"},
+    "name": {"type": "string"},
     "market": {"type": "string", "enum": ["CN", "HK", "US"]},
+    "industry_name": {"type": "string"},
+    "sector_profile": {
+      "type": "string",
+      "enum": ["STANDARD", "FINANCIAL", "CONTRACT_HEAVY", "DEFENSE_SEASONAL"]
+    },
+    "report_period": {"type": "string"},
+    "data_source": {"type": "string"},
     "signals": {
       "type": "object",
-      "required": [
-        "receivables_to_revenue_pct",
-        "ocf_to_net_income",
-        "inventory_growth_yoy_pct",
-        "goodwill_to_equity_pct",
-        "equity_pledge_ratio_pct",
-        "insider_net_sell_intensity",
-        "hype_fundamental_gap",
-        "st_delist_risk_score"
-      ],
       "properties": {
-        "receivables_to_revenue_pct": {"type": "number"},
-        "ocf_to_net_income": {"type": "number"},
-        "inventory_growth_yoy_pct": {"type": "number"},
-        "goodwill_to_equity_pct": {"type": "number"},
-        "equity_pledge_ratio_pct": {"type": "number"},
-        "insider_net_sell_intensity": {"type": "number"},
-        "hype_fundamental_gap": {"type": "number"},
-        "st_delist_risk_score": {"type": "number"}
+        "receivables_to_revenue_pct": {"type": ["number", "null"]},
+        "ar_rev_scissors_pct": {"type": ["number", "null"]},
+        "ocf_to_net_income": {"type": ["number", "null"]},
+        "ocf_ltm": {"type": ["number", "null"]},
+        "net_income_ltm": {"type": ["number", "null"]},
+        "sloan_accrual_ratio_pct": {"type": ["number", "null"]},
+        "inventory_growth_yoy_pct": {"type": ["number", "null"]},
+        "inv_rev_scissors_pct": {"type": ["number", "null"]},
+        "goodwill_to_equity_pct": {"type": ["number", "null"]},
+        "other_receivables_to_assets_pct": {"type": ["number", "null"]},
+        "cash_to_short_debt": {"type": ["number", "null"]},
+        "cash_to_assets_pct": {"type": ["number", "null"]},
+        "interest_debt_to_assets_pct": {"type": ["number", "null"]},
+        "interest_yield_spread_pct": {"type": ["number", "null"]},
+        "debt_to_assets_pct": {"type": ["number", "null"]},
+        "equity_pledge_ratio_pct": {"type": ["number", "null"]},
+        "insider_net_sell_intensity": {"type": ["number", "null"]},
+        "hype_fundamental_gap": {"type": ["number", "null"]},
+        "st_delist_risk_score": {"type": ["number", "null"]}
       },
       "additionalProperties": true
     },
@@ -43,7 +53,8 @@
     "mitigants": {
       "type": "object",
       "properties": {
-        "credit": {"type": "number"}
+        "credit": {"type": "number"},
+        "notes": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": true
     },

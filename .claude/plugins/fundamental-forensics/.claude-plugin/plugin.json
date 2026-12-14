@@ -1,0 +1,8 @@
+{
+  "name": "fundamental-forensics",
+  "version": "2.0.0",
+  "description": "Endogenous financial forensics, fragility scoring, causal red-flag graph, and standardized forensics_gate for A-share/HK/US equity screening and strategy pre-rebalance filtering",
+  "author": {
+    "name": "mycomgroup"
+  }
+}
