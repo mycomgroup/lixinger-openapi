@@ -69,10 +69,11 @@ def build_forensics_gate(
         veto_reasons.append(f"multi_combo_resonance ({', '.join(combos)})")
     signals_raw = payload.get("signals") or {}
     spread_v = signals_raw.get("interest_yield_spread_pct")
+    ocf_ni_pt = float(points.get("ocf_ni_risk", 0.0))
     if "cash_debt_paradox_combo" in combos and (
-        score >= cfg["reduce_score"]
-        or (spread_v is not None and float(spread_v) >= 2.0)
-        or float(points.get("ocf_ni_risk", 0.0)) >= 65.0
+        (score >= cfg["reduce_score"] and ocf_ni_pt >= 45.0)
+        or (score >= 40.0 and spread_v is not None and float(spread_v) >= 2.5 and ocf_ni_pt >= 45.0)
+        or (score >= 45.0 and ocf_ni_pt >= 65.0)
     ):
         veto_reasons.append("combo: cash_debt_paradox_combo")
 
