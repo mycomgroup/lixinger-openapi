@@ -1,17 +1,11 @@
----
-description: Fetch a Global Quote from Alpha Vantage
-argument-hint: "[symbol]"
----
+# /alphavantage-quote
 
-Use Alpha Vantage to fetch the Global Quote for a single symbol.
+> 说明：该数据源命令已按统一架构收口至 `query_data` 插件执行，不再调用已废弃的 `tools/data_sources/test_data_sources.py`。
 
-Steps:
-1. Read `ALPHAVANTAGE_API_KEY` from the environment.
-2. Call the `GLOBAL_QUOTE` endpoint for the requested symbol.
-3. Return the JSON response and summarize price, change, and volume.
+- **能力说明**：Alpha Vantage price & fundamentals via query_data
+- **所需环境变量**：`ALPHAVANTAGE_API_KEY`
+- **推荐用法**：在估值流程中由 Claude 通过 `query_data` 底座拉取补充数据；A 股/港股主流程请直接使用：
 
-Test command:
-`python tools/data_sources/test_data_sources.py --source alphavantage --symbol AAPL`
-
-Example:
-`/alphavantage-quote AAPL`
+```bash
+python3 .claude/plugins/valuation/valuation_cli.py fetch <SYMBOL> --market CN --out cases/<SYMBOL>/input.json
+```

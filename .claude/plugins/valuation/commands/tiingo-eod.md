@@ -1,17 +1,11 @@
----
-description: Fetch recent EOD prices from Tiingo
-argument-hint: "[symbol]"
----
+# /tiingo-eod
 
-Use Tiingo to fetch a short EOD price window for a symbol.
+> 说明：该数据源命令已按统一架构收口至 `query_data` 插件执行，不再调用已废弃的 `tools/data_sources/test_data_sources.py`。
 
-Steps:
-1. Read `TIINGO_API_KEY` from the environment.
-2. Call the Tiingo daily prices endpoint for the requested symbol.
-3. Return the JSON response and summarize open/close for the first row.
+- **能力说明**：Tiingo end-of-day OHLCV prices via query_data
+- **所需环境变量**：`TIINGO_API_KEY`
+- **推荐用法**：在估值流程中由 Claude 通过 `query_data` 底座拉取补充数据；A 股/港股主流程请直接使用：
 
-Test command:
-`python tools/data_sources/test_data_sources.py --source tiingo --symbol AAPL`
-
-Example:
-`/tiingo-eod AAPL`
+```bash
+python3 .claude/plugins/valuation/valuation_cli.py fetch <SYMBOL> --market CN --out cases/<SYMBOL>/input.json
+```
