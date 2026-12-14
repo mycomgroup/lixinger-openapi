@@ -209,9 +209,17 @@ def apply_cross_sectional_peer_normalization(
             raw_delta = (peer_risk_index - 50.0) * 0.24 * reliability
             peer_delta = round(max(-10.0, min(12.0, raw_delta)), 2)
 
-        # Hard safety guard: never let peer relief rescue a hard absolute VETO redline
+        # Hard safety guards:
+        # 1. Never let peer relief rescue a hard absolute VETO redline
+        # 2. Never let peer relief rescue extreme insolvency (debt >= 90% + net loss) out of REDUCE
         is_hard_veto = bool(rec.get("is_blacklisted")) or rec.get("gate_action") == "VETO"
-        if is_hard_veto and peer_delta < 0:
+        sig_d = rec.get("signals") or {}
+        is_extreme_debt_loss = (
+            prof not in ("FINANCIAL", "AIRLINE_LEASE", "DEFENSE_SEASONAL")
+            and sig_d.get("debt_to_assets_pct") is not None and float(sig_d["debt_to_assets_pct"]) >= 90.0
+            and sig_d.get("net_income_ltm") is not None and float(sig_d["net_income_ltm"]) < 0
+        )
+        if (is_hard_veto or is_extreme_debt_loss) and peer_delta < 0:
             peer_delta = 0.0
 
         adj_score = round(clamp(abs_score + peer_delta, 0.0, 100.0), 2)
