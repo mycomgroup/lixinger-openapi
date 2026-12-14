@@ -1,16 +1,15 @@
 {
   "dimension": "limit-up-limit-down-risk-checker",
   "input": {
-    "security_id": "002555.SZ",
-    "consecutive_limit_up_days": 4,
-    "board_failure_count_5d": 2
+    "security_id": "000002.SZ",
+    "down_limit_streak": 3,
+    "turnover_ratio": 0.008,
+    "recent_event": "limit_up_down_chain"
   },
   "expected_output_summary": {
+    "rule_id": "LIMIT_001",
     "risk_type": "limit-up-limit-down-risk-checker",
-    "severity": "high",
-    "thesis": "连板后开板失败次数增加，短线情绪退潮风险上升",
-    "monitor_next": [
-      "观察次日竞价与换手"
-    ]
+    "severity": "critical",
+    "thesis": "连续无量跌停，流动性冻结与退出踩踏风险极高"
   }
 }

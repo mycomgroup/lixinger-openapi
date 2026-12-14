@@ -23,12 +23,6 @@
       "type": "number",
       "source": "market",
       "required": true
-    },
-    {
-      "name": "volatility_20d",
-      "type": "number",
-      "source": "market",
-      "required": true
     }
   ],
   "logic": {

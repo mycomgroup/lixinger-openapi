@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Semantic lint checks for risk rules."""
+"""Semantic & AST lint checks for risk rules against feature-registry.json."""
 
 from __future__ import annotations
 
@@ -7,6 +7,14 @@ import json
 from datetime import date
 from pathlib import Path
 import sys
+
+ENGINE_ROOT = Path(__file__).resolve().parents[1]
+PLUGIN_ROOT = ENGINE_ROOT.parents[1]
+if str(ENGINE_ROOT) not in sys.path:
+    sys.path.insert(0, str(ENGINE_ROOT))
+
+from engine.evaluator import extract_expression_variables, parse_invalidation_condition
+from engine.registry import FeatureRegistry
 
 
 def is_valid_iso_date(value: str) -> bool:
@@ -17,9 +25,10 @@ def is_valid_iso_date(value: str) -> bool:
         return False
 
 
-def lint_rule(rule_path: Path, rule: dict) -> list[str]:
+def lint_rule(rule_path: Path, rule: dict, registry: FeatureRegistry) -> list[str]:
     errors: list[str] = []
-    trigger_mode = rule.get("logic", {}).get("trigger_mode")
+    logic = rule.get("logic", {})
+    trigger_mode = logic.get("trigger_mode")
     event_triggers = rule.get("event_triggers")
     invalidation_conditions = rule.get("invalidation_conditions")
     ownership = rule.get("ownership", {})
@@ -35,12 +44,70 @@ def lint_rule(rule_path: Path, rule: dict) -> list[str]:
     if not isinstance(created_at, str) or not is_valid_iso_date(created_at):
         errors.append("ownership.created_at must be a valid ISO date (YYYY-MM-DD)")
 
+    # 1. All inputs_required must exist in feature-registry.json
+    declared_inputs = {inp["name"] for inp in rule.get("inputs_required", [])}
+    for name in sorted(declared_inputs):
+        if not registry.is_registered(name):
+            errors.append(f"inputs_required '{name}' is not registered in templates/feature-registry.json")
+
+    # 2. AST validate logic.expression and verify every referenced variable is declared
+    expr = logic.get("expression", "")
+    referenced_vars: set[str] = set()
+    try:
+        expr_vars = extract_expression_variables(expr)
+        referenced_vars.update(expr_vars)
+        undeclared = sorted(expr_vars - declared_inputs)
+        if undeclared:
+            errors.append(f"logic.expression references undeclared inputs: {', '.join(undeclared)}")
+    except ValueError as exc:
+        errors.append(f"logic.expression AST error: {exc}")
+
+    # 3. AST validate severity.mapping conditions
+    for idx, item in enumerate(rule.get("severity", {}).get("mapping", [])):
+        cond = item.get("condition", "")
+        try:
+            cond_vars = extract_expression_variables(cond)
+            referenced_vars.update(cond_vars)
+            undeclared = sorted(cond_vars - declared_inputs)
+            if undeclared:
+                errors.append(
+                    f"severity.mapping[{idx}].condition references undeclared inputs: {', '.join(undeclared)}"
+                )
+        except ValueError as exc:
+            errors.append(f"severity.mapping[{idx}].condition AST error: {exc}")
+
+    # 4. Check for unused inputs_required
+    unused = sorted(declared_inputs - referenced_vars)
+    if unused:
+        errors.append(f"inputs_required declared but unused in expression/severity: {', '.join(unused)}")
+
+    # 5. AST validate expression-based invalidation_conditions
+    if isinstance(invalidation_conditions, list):
+        for idx, raw_cond in enumerate(invalidation_conditions):
+            parsed = parse_invalidation_condition(raw_cond)
+            if parsed["expr"]:
+                try:
+                    inv_vars = extract_expression_variables(parsed["expr"])
+                    for v in sorted(inv_vars):
+                        if not registry.is_registered(v):
+                            errors.append(
+                                f"invalidation_conditions[{idx}] references unregistered variable '{v}'"
+                            )
+                except ValueError as exc:
+                    errors.append(f"invalidation_conditions[{idx}] AST error: {exc}")
+
     return errors
 
 
 def main() -> int:
-    root = Path(__file__).resolve().parents[1]
-    rules_dir = root / "rules"
+    rules_dir = ENGINE_ROOT / "rules"
+    registry = FeatureRegistry(PLUGIN_ROOT / "templates" / "feature-registry.json")
+
+    # Guard against duplicate matrix/schema files
+    dup_matrix = PLUGIN_ROOT / "templates" / "capability-matrix.json"
+    if dup_matrix.exists():
+        print(f"ERROR: duplicate capability-matrix.json detected at {dup_matrix}")
+        return 1
 
     rule_files = sorted(rules_dir.glob("*.json"))
     if not rule_files:
@@ -48,10 +115,10 @@ def main() -> int:
         return 1
 
     failed = False
-    print(f"Semantic lint rules directory: {rules_dir}")
+    print(f"Semantic & AST lint rules directory: {rules_dir}")
     for rule_file in rule_files:
         rule = json.loads(rule_file.read_text(encoding="utf-8"))
-        errors = lint_rule(rule_file, rule)
+        errors = lint_rule(rule_file, rule, registry)
         if errors:
             failed = True
             print(f"[FAIL] {rule_file.name}")
