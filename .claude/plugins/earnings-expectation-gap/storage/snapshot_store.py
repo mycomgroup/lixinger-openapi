@@ -14,11 +14,16 @@ class SnapshotStore:
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
     def save_daily_snapshots(self, trade_date: date, events: List[EarningsEventSnapshot]) -> Path:
-        out_path = self.base_dir / f"events_{trade_date.isoformat()}.parquet"
         rows = [asdict(e) for e in events]
         df = pd.DataFrame(rows)
-        df.to_parquet(out_path, index=False)
-        return out_path
+        parquet_path = self.base_dir / f"events_{trade_date.isoformat()}.parquet"
+        try:
+            df.to_parquet(parquet_path, index=False)
+            return parquet_path
+        except ImportError:
+            csv_path = self.base_dir / f"events_{trade_date.isoformat()}.csv"
+            df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+            return csv_path
 
     def save_daily_signals(self, trade_date: date, candidates: List[ScoredCandidate]) -> Path:
         out_path = self.base_dir / f"signals_{trade_date.isoformat()}.json"
