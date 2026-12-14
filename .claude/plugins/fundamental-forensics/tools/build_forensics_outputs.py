@@ -1,253 +1,206 @@
 #!/usr/bin/env python3
-"""Build Fundamental Forensics outputs from structured input.
+"""Build Fundamental Forensics v2.0 outputs from JSON input, live symbol, or batch list.
 
-Outputs:
+Outputs (single stock):
 - forensics/red_flag_graph.json
 - forensics/fragility_scorecard.json
 - forensics/90d_monitor_plan.json
+- forensics/forensics_gate.json
+
+Outputs (batch mode):
+- forensics/forensics_gate_batch.json
+- forensics/blacklist.csv
+- forensics/by_symbol/<CODE>/...
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
-from dataclasses import dataclass
-from datetime import date
+import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional
+
+# Ensure plugin root is importable when invoked as a standalone script
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+if str(PLUGIN_ROOT) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_ROOT))
+
+from adapters.financial_fetcher import ForensicsFinancialFetcher, assemble_forensics_input, compute_historical_trajectory, merge_risk_monitor_signals
+from engine.gate import build_forensics_gate
+from engine.peer_norm import apply_cross_sectional_peer_normalization
+from engine.graph import build_monitor_plan, build_red_flag_graph, build_scorecard
+from engine.scoring import compute_fragility_score
 
 
-@dataclass
-class PointSignal:
-    name: str
-    value: float
-    higher_is_riskier: bool
-    low: float
-    high: float
-    weight: float
-
-    def score(self) -> float:
-        if self.high <= self.low:
-            return 0.0
-        if self.higher_is_riskier:
-            raw = (self.value - self.low) / (self.high - self.low)
-        else:
-            raw = (self.low - self.value) / (self.low - self.high)
-        return max(0.0, min(100.0, raw * 100.0))
-
-
-def load_json(path: Path) -> dict[str, Any]:
+def load_json(path: Path) -> Dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def clamp(value: float, lo: float = 0.0, hi: float = 100.0) -> float:
-    return max(lo, min(hi, value))
-
-
-def build_point_signals(payload: dict[str, Any]) -> list[PointSignal]:
-    s = payload.get("signals", {})
-    return [
-        PointSignal("receivables_risk", float(s.get("receivables_to_revenue_pct", 0.0)), True, 15, 45, 1.0),
-        PointSignal("ocf_ni_risk", float(s.get("ocf_to_net_income", 1.0)), False, 1.0, 0.4, 1.2),
-        PointSignal("inventory_risk", float(s.get("inventory_growth_yoy_pct", 0.0)), True, 10, 40, 0.8),
-        PointSignal("goodwill_risk", float(s.get("goodwill_to_equity_pct", 0.0)), True, 20, 60, 0.8),
-        PointSignal("pledge_risk", float(s.get("equity_pledge_ratio_pct", 0.0)), True, 5, 35, 1.0),
-        PointSignal("insider_risk", float(s.get("insider_net_sell_intensity", 0.0)), True, 0.1, 0.8, 0.7),
-        PointSignal("hype_gap_risk", float(s.get("hype_fundamental_gap", 0.0)), True, 20, 80, 0.7),
-        PointSignal("st_risk", float(s.get("st_delist_risk_score", 0.0)), True, 15, 75, 1.0),
-    ]
-
-
-def compute_combo_score(point_scores: dict[str, float]) -> tuple[float, list[str]]:
-    triggers: list[str] = []
-    bonus = 0.0
-
-    if (
-        point_scores["receivables_risk"] >= 60
-        and point_scores["ocf_ni_risk"] >= 60
-        and point_scores["inventory_risk"] >= 50
-    ):
-        triggers.append("working_capital_deterioration_combo")
-        bonus += 8
-
-    if point_scores["pledge_risk"] >= 60 and point_scores["insider_risk"] >= 55:
-        triggers.append("governance_liquidity_combo")
-        bonus += 7
-
-    if point_scores["goodwill_risk"] >= 55 and point_scores["ocf_ni_risk"] >= 60:
-        triggers.append("impairment_pressure_combo")
-        bonus += 6
-
-    if point_scores["hype_gap_risk"] >= 60 and point_scores["ocf_ni_risk"] >= 55:
-        triggers.append("narrative_reality_combo")
-        bonus += 6
-
-    base = sum(point_scores.values()) / max(len(point_scores), 1)
-    combo = clamp(base + bonus)
-    return combo, triggers
-
-
-def compute_fragility_score(payload: dict[str, Any]) -> tuple[dict[str, float], float, dict[str, Any]]:
-    points = {p.name: round(p.score(), 2) for p in build_point_signals(payload)}
-    combo_score, combos = compute_combo_score(points)
-
-    fq = clamp((points["receivables_risk"] + points["ocf_ni_risk"] + points["inventory_risk"]) / 3)
-    gv = clamp((points["pledge_risk"] + points["insider_risk"] + points["st_risk"]) / 3)
-    bs = clamp((points["goodwill_risk"] + points["ocf_ni_risk"]) / 2)
-    tr = clamp((points["hype_gap_risk"] * 0.6 + points["insider_risk"] * 0.4))
-    ng = clamp(points["hype_gap_risk"])
-    ex = clamp(points["st_risk"])
-
-    weighted = fq * 0.30 + gv * 0.25 + bs * 0.15 + tr * 0.10 + ng * 0.10 + ex * 0.10
-    chain_amplifier = max(0.0, combo_score - 50.0) * 0.15
-    mitigants = float(payload.get("mitigants", {}).get("credit", 0.0))
-    uncertainty_penalty = float(payload.get("data_quality", {}).get("uncertainty_penalty", 0.0))
-
-    fragility = clamp(weighted + chain_amplifier - mitigants + uncertainty_penalty)
-    details = {
-        "point_scores": points,
-        "combo_score": round(combo_score, 2),
-        "combo_triggers": combos,
-        "subscores": {
-            "FQ": round(fq, 2),
-            "GV": round(gv, 2),
-            "BS": round(bs, 2),
-            "TR": round(tr, 2),
-            "NG": round(ng, 2),
-            "EX": round(ex, 2),
-        },
-    }
-    return points, round(fragility, 2), details
-
-
-def band(score: float) -> str:
-    if score < 25:
-        return "Low"
-    if score < 50:
-        return "Moderate"
-    if score < 70:
-        return "Elevated"
-    if score < 85:
-        return "High"
-    return "Critical"
-
-
-def build_red_flag_graph(payload: dict[str, Any], score: float, details: dict[str, Any]) -> dict[str, Any]:
-    points = details["point_scores"]
-    as_of = payload.get("as_of_date") or date.today().isoformat()
-
-    nodes = [
-        {"id": "n_receivables", "type": "EVIDENCE", "label": "应收质量恶化", "score": points["receivables_risk"]},
-        {"id": "n_ocf", "type": "EVIDENCE", "label": "现金流与利润背离", "score": points["ocf_ni_risk"]},
-        {"id": "n_pledge", "type": "EVIDENCE", "label": "股权质押/治理压力", "score": points["pledge_risk"]},
-        {"id": "n_quality", "type": "RISK_STATE", "label": "盈利质量恶化", "score": round((points["receivables_risk"] + points["ocf_ni_risk"]) / 2, 2)},
-        {"id": "n_valuation", "type": "IMPACT", "label": "估值压缩风险", "score": score},
-    ]
-
-    edges = [
-        {"from": "n_receivables", "to": "n_quality", "relation": "supports", "weight": round(points["receivables_risk"] / 100, 2)},
-        {"from": "n_ocf", "to": "n_quality", "relation": "supports", "weight": round(points["ocf_ni_risk"] / 100, 2)},
-        {"from": "n_quality", "to": "n_valuation", "relation": "amplifies", "weight": round(score / 100, 2)},
-        {"from": "n_pledge", "to": "n_valuation", "relation": "amplifies", "weight": round(points["pledge_risk"] / 100, 2)},
-    ]
-
-    return {
-        "as_of_date": as_of,
-        "symbol": payload.get("symbol", "UNKNOWN"),
-        "market": payload.get("market", "CN"),
-        "nodes": nodes,
-        "edges": edges,
-        "combo_triggers": details["combo_triggers"],
-        "chain_confidence": round(min(0.95, 0.45 + (score / 200)), 2),
-        "invalidators": payload.get("invalidators", []),
-    }
-
-
-def build_scorecard(payload: dict[str, Any], score: float, details: dict[str, Any]) -> dict[str, Any]:
-    as_of = payload.get("as_of_date") or date.today().isoformat()
-    trend = payload.get("trend", {})
-
-    point_sorted = sorted(details["point_scores"].items(), key=lambda x: x[1], reverse=True)
-    top = [name for name, _ in point_sorted[:3]]
-
-    return {
-        "as_of_date": as_of,
-        "symbol": payload.get("symbol", "UNKNOWN"),
-        "market": payload.get("market", "CN"),
-        "fragility_score": score,
-        "band": band(score),
-        "subscores": details["subscores"],
-        "combo_score": details["combo_score"],
-        "combo_triggers": details["combo_triggers"],
-        "delta_30d": float(trend.get("delta_30d", 0.0)),
-        "delta_90d": float(trend.get("delta_90d", 0.0)),
-        "fragility_trend": trend.get("fragility_trend", "unstable"),
-        "top_drivers": top,
-        "mitigants": payload.get("mitigants", {}),
-        "invalidators": payload.get("invalidators", []),
-        "confidence": round(max(0.05, 1 - float(payload.get("data_quality", {}).get("missing_ratio", 0.0))), 2),
-    }
-
-
-def build_monitor_plan(payload: dict[str, Any], score: float) -> dict[str, Any]:
-    as_of = payload.get("as_of_date") or date.today().isoformat()
-
-    escalation = {
-        "yellow": "fragility_score >= 60",
-        "orange": "fragility_score >= 70 or delta_30d >= 10",
-        "red": "fragility_score >= 85 or ST/delist risk triggered",
-    }
-
-    return {
-        "as_of_date": as_of,
-        "symbol": payload.get("symbol", "UNKNOWN"),
-        "monitor_horizon_days": 90,
-        "risk_band": band(score),
-        "watch_items": [
-            {
-                "name": "应收周转与账龄结构",
-                "frequency": "monthly",
-                "trigger": "行业分位 > 80 且连续两期恶化",
-                "action": "提升FQ权重并触发盈利质量复核",
-            },
-            {
-                "name": "经营现金流/净利润",
-                "frequency": "quarterly",
-                "trigger": "< 0.8 且同比下行",
-                "action": "上调估值折价情景并刷新red_flag_graph",
-            },
-            {
-                "name": "股权质押与股东行为",
-                "frequency": "event-driven",
-                "trigger": "新增质押>3pct 或大股东连续减持",
-                "action": "触发治理专项预警",
-            },
-        ],
-        "escalation_rules": escalation,
-    }
-
-
-def dump_json(path: Path, payload: dict[str, Any]) -> None:
+def dump_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build Fundamental Forensics JSON outputs")
-    parser.add_argument("--input", required=True, type=Path, help="Input JSON path")
-    parser.add_argument("--output-dir", required=True, type=Path, help="Output root directory")
-    args = parser.parse_args()
-
-    payload = load_json(args.input)
+def run_single_payload(
+    payload: Dict[str, Any],
+    output_dir: Path,
+    preset: str = "standard",
+) -> Dict[str, Any]:
+    """Run forensics engine on a single structured payload and materialize all 4 JSON outputs."""
     _, score, details = compute_fragility_score(payload)
 
-    out_root = args.output_dir / "forensics"
-    dump_json(out_root / "red_flag_graph.json", build_red_flag_graph(payload, score, details))
-    dump_json(out_root / "fragility_scorecard.json", build_scorecard(payload, score, details))
-    dump_json(out_root / "90d_monitor_plan.json", build_monitor_plan(payload, score))
+    graph = build_red_flag_graph(payload, score, details)
+    scorecard = build_scorecard(payload, score, details)
+    monitor_plan = build_monitor_plan(payload, score, details)
+    gate = build_forensics_gate(payload, score, details, preset=preset)
+
+    out_root = output_dir / "forensics"
+    dump_json(out_root / "red_flag_graph.json", graph)
+    dump_json(out_root / "fragility_scorecard.json", scorecard)
+    dump_json(out_root / "90d_monitor_plan.json", monitor_plan)
+    dump_json(out_root / "forensics_gate.json", gate)
+
+    return {
+        "red_flag_graph": graph,
+        "fragility_scorecard": scorecard,
+        "monitor_plan": monitor_plan,
+        "forensics_gate": gate,
+    }
+
+
+def export_batch_artifacts(gates: List[Dict[str, Any]], output_dir: Path) -> None:
+    out_root = output_dir / "forensics"
+    dump_json(out_root / "forensics_gate_batch.json", gates)
+
+    csv_path = out_root / "blacklist.csv"
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "symbol",
+        "name",
+        "sector_profile",
+        "gate_action",
+        "is_blacklisted",
+        "fragility_score",
+        "band",
+        "valuation_haircut_pct",
+        "combo_triggers",
+        "veto_reasons",
+        "top_drivers",
+        "confidence",
+        "report_period",
+        "peer_group",
+        "peer_risk_index",
+        "peer_delta",
+        "peer_adjusted_score",
+        "peer_adjusted_gate",
+    ]
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w.writeheader()
+        for g in gates:
+            w.writerow({
+                "symbol": g.get("symbol", ""),
+                "name": g.get("name", ""),
+                "sector_profile": g.get("sector_profile", ""),
+                "gate_action": g.get("gate_action", ""),
+                "is_blacklisted": g.get("is_blacklisted", False),
+                "fragility_score": g.get("fragility_score", 0.0),
+                "band": g.get("band", ""),
+                "valuation_haircut_pct": g.get("valuation_haircut_pct", 0.0),
+                "combo_triggers": "|".join(g.get("combo_triggers") or []),
+                "veto_reasons": " | ".join(g.get("veto_reasons") or []),
+                "top_drivers": "|".join(g.get("top_drivers") or []),
+                "confidence": g.get("confidence", 0.0),
+                "report_period": g.get("report_period", ""),
+                "peer_group": (g.get("peer_context") or {}).get("peer_group", ""),
+                "peer_risk_index": (g.get("peer_context") or {}).get("peer_risk_index", ""),
+                "peer_delta": (g.get("peer_context") or {}).get("peer_delta", ""),
+                "peer_adjusted_score": g.get("peer_adjusted_score", ""),
+                "peer_adjusted_gate": g.get("peer_adjusted_gate", ""),
+            })
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build Fundamental Forensics v2.0 JSON outputs & forensics_gate")
+    src = parser.add_mutually_exclusive_group(required=True)
+    src.add_argument("--input", type=Path, help="Structured forensics input JSON path (legacy & v2 compatible)")
+    src.add_argument("--symbol", type=str, help="Live A-share symbol (e.g. 000002.SZ or 600519)")
+    src.add_argument("--symbols-file", type=Path, help="Text/CSV file of symbols for batch screening")
+
+    parser.add_argument("--output-dir", required=True, type=Path, help="Output root directory")
+    parser.add_argument("--risk-monitor-json", type=Path, default=None, help="Optional risk-monitor output JSON to merge")
+    parser.add_argument("--preset", choices=["standard", "strict_smallcap"], default="standard", help="Gate preset")
+    parser.add_argument("--cache-dir", type=Path, default=None, help="Optional disk cache dir for financial statements")
+    parser.add_argument("--as-of-date", type=str, default=None, help="Override as_of_date (YYYY-MM-DD)")
+    parser.add_argument("--trajectory", action="store_true", help="Also emit forensics/historical_trajectory.json (live symbol mode)")
+    args = parser.parse_args()
+
+    rm_payload: Optional[Dict[str, Any]] = load_json(args.risk_monitor_json) if args.risk_monitor_json else None
+
+    if args.input:
+        payload = load_json(args.input)
+        if rm_payload:
+            payload = merge_risk_monitor_signals(payload, rm_payload)
+        res = run_single_payload(payload, args.output_dir, preset=args.preset)
+        g = res["forensics_gate"]
+        print(
+            f"[OK] {g['symbol']} | profile={g['sector_profile']} | score={g['fragility_score']} ({g['band']}) "
+            f"| gate={g['gate_action']} | haircut={g['valuation_haircut_pct']}% | combos={g['combo_triggers']}"
+        )
+        return
+
+    fetcher = ForensicsFinancialFetcher(cache_dir=args.cache_dir)
+
+    if args.symbol:
+        bundle = fetcher.fetch_bundle(args.symbol)
+        payload = assemble_forensics_input(bundle, as_of_date=args.as_of_date, risk_monitor_payload=rm_payload)
+        res = run_single_payload(payload, args.output_dir, preset=args.preset)
+        if args.trajectory:
+            traj = compute_historical_trajectory(bundle, blind_name=False, preset=args.preset)
+            dump_json(args.output_dir / "forensics" / "historical_trajectory.json", traj)
+        g = res["forensics_gate"]
+        print(
+            f"[OK] {g['symbol']} {g['name']} | {g['report_period']} | profile={g['sector_profile']} "
+            f"| score={g['fragility_score']} ({g['band']}) | gate={g['gate_action']} | combos={g['combo_triggers']}"
+        )
+        return
+
+    # Batch mode
+    symbols: List[str] = []
+    text = args.symbols_file.read_text(encoding="utf-8-sig")
+    for line in text.splitlines():
+        token = line.strip().split(",")[0].strip()
+        if not token or token.lower() == "symbol" or token.startswith("#"):
+            continue
+        symbols.append(token)
+
+    gates: List[Dict[str, Any]] = []
+    for sym in symbols:
+        try:
+            bundle = fetcher.fetch_bundle(sym)
+            payload = assemble_forensics_input(bundle, as_of_date=args.as_of_date)
+            sub_dir = args.output_dir / "forensics" / "by_symbol" / bundle["code"]
+            res = run_single_payload(payload, sub_dir, preset=args.preset)
+            g = dict(res["forensics_gate"])
+            g["signals"] = payload.get("signals") or {}
+            g["point_scores"] = res["fragility_scorecard"].get("point_scores") or {}
+            gates.append(g)
+        except Exception as exc:
+            print(f"[WARN] Failed {sym}: {exc}", file=sys.stderr)
+
+    if len(gates) >= 5:
+        apply_cross_sectional_peer_normalization(gates, preset=args.preset)
+        for g in gates:
+            g.pop("signals", None)
+            g.pop("point_scores", None)
+    export_batch_artifacts(gates, args.output_dir)
+    veto_n = sum(1 for g in gates if g["gate_action"] == "VETO")
+    print(f"[BATCH OK] Processed {len(gates)}/{len(symbols)} symbols | VETO={veto_n}")
 
 
 if __name__ == "__main__":

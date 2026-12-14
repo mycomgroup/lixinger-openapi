@@ -1,16 +1,15 @@
 {
   "dimension": "shareholder-risk-check",
   "input": {
-    "security_id": "300123.SZ",
-    "share_freeze_ratio": 0.36,
-    "controller_reduction_plan": "active"
+    "security_id": "000063.SZ",
+    "planned_reduction_ratio": 0.035,
+    "reduction_pressure_days": 22,
+    "recent_event": "reduction_plan"
   },
   "expected_output_summary": {
+    "rule_id": "SHH_RISK_001",
     "risk_type": "shareholder-risk-check",
     "severity": "high",
-    "thesis": "股东冻结叠加减持计划，控制权与流动性承压",
-    "monitor_next": [
-      "核验减持进度公告"
-    ]
+    "thesis": "重要股东大比例计划减持且需较长成交周期消化，供给冲击压力大"
   }
 }

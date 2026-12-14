@@ -14,7 +14,13 @@
   "inputs_required": [
     {
       "name": "net_profit_negative_years",
-      "type": "number",
+      "type": "integer",
+      "source": "lixinger",
+      "required": true
+    },
+    {
+      "name": "operating_revenue_below_threshold",
+      "type": "boolean",
       "source": "lixinger",
       "required": true
     },
@@ -23,22 +29,34 @@
       "type": "boolean",
       "source": "lixinger",
       "required": true
+    },
+    {
+      "name": "audit_opinion_adverse",
+      "type": "boolean",
+      "source": "announcement",
+      "required": false
     }
   ],
   "logic": {
-    "expression": "net_profit_negative_years >= 2 || net_assets_negative == true",
+    "expression": "(net_profit_negative_years >= 1 && operating_revenue_below_threshold == true) || net_assets_negative == true || audit_opinion_adverse == true",
     "thresholds": {
-      "net_profit_negative_years": 2
+      "net_profit_negative_years": 1,
+      "main_board_revenue_floor_cny": 300000000,
+      "star_chinext_revenue_floor_cny": 100000000
     },
     "lookback_window": "3y",
     "trigger_mode": "batch",
-    "explain_template": "连续亏损或净资产转负，触及ST/退市前置风险区间。"
+    "explain_template": "触及A股财务类退市风险警示红线（扣非前后净利润孰低为负且营收低于板块红线、净资产为负或审计意见非标），存在*ST及退市风险。"
   },
   "severity": {
     "mapping": [
       {
-        "condition": "net_profit_negative_years >= 3 && net_assets_negative == true",
+        "condition": "(net_profit_negative_years >= 2 && operating_revenue_below_threshold == true) || (net_assets_negative == true && audit_opinion_adverse == true)",
         "level": "critical"
+      },
+      {
+        "condition": "true",
+        "level": "high"
       }
     ],
     "default_level": "high"

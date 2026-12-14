@@ -1,17 +1,11 @@
----
-description: Fetch a quote from Finnhub using the configured API key
-argument-hint: "[symbol]"
----
+# /finnhub-quote
 
-Use the Finnhub data source to fetch a real-time quote for a single symbol.
+> 说明：该数据源命令已按统一架构收口至 `query_data` 插件执行，不再调用已废弃的 `tools/data_sources/test_data_sources.py`。
 
-Steps:
-1. Read `FINNHUB_API_KEY` from the environment.
-2. Call the Finnhub quote endpoint for the requested symbol.
-3. Return the JSON response and summarize key fields (`c`, `o`, `h`, `l`).
+- **能力说明**：US/Global real-time quotes via query_data
+- **所需环境变量**：`FINNHUB_API_KEY`
+- **推荐用法**：在估值流程中由 Claude 通过 `query_data` 底座拉取补充数据；A 股/港股主流程请直接使用：
 
-Test command:
-`python tools/data_sources/test_data_sources.py --source finnhub --symbol AAPL`
-
-Example:
-`/finnhub-quote AAPL`
+```bash
+python3 .claude/plugins/valuation/valuation_cli.py fetch <SYMBOL> --market CN --out cases/<SYMBOL>/input.json
+```

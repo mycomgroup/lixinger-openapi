@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate rule JSON files against templates/rules-schema.json."""
+"""Validate rule JSON files against the single-source-of-truth templates/rules-schema.json."""
 
 from __future__ import annotations
 
@@ -15,15 +15,22 @@ except ImportError:
 
 
 def main() -> int:
-    root = Path(__file__).resolve().parents[1]
-    schema_path = root / "templates" / "rules-schema.json"
-    rules_dir = root / "rules"
+    engine_root = Path(__file__).resolve().parents[1]
+    plugin_root = engine_root.parents[1]
+    schema_path = plugin_root / "templates" / "rules-schema.json"
+    rules_dir = engine_root / "rules"
 
     if not schema_path.exists():
         print(f"ERROR: schema file not found: {schema_path}")
         return 1
     if not rules_dir.exists():
         print(f"ERROR: rules directory not found: {rules_dir}")
+        return 1
+
+    # Guard against duplicate schema drift
+    legacy_dup_schema = engine_root / "templates" / "rules-schema.json"
+    if legacy_dup_schema.exists():
+        print(f"ERROR: duplicate schema file detected (must keep only templates/rules-schema.json): {legacy_dup_schema}")
         return 1
 
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -40,7 +47,7 @@ def main() -> int:
 
     for rule_file in rule_files:
         instance = json.loads(rule_file.read_text(encoding="utf-8"))
-        errors = sorted(validator.iter_errors(instance), key=lambda e: e.path)
+        errors = sorted(validator.iter_errors(instance), key=lambda e: list(e.path))
         if not errors:
             print(f"[PASS] {rule_file.name}")
             continue

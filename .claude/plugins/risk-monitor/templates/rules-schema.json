@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lixinger-openapi/.claude/plugins/risk-monitor/templates/rules-schema.json",
   "title": "Risk Signal Rule Schema",
-  "description": "可扩展规则定义：支持单维风险、跨维风险、事件触发、持仓后监控与失效条件。",
+  "description": "可扩展规则定义：支持单维风险、跨维风险、事件触发、持仓后监控、结构化失效条件与旧能力映射。",
   "type": "object",
   "required": [
     "rule_id",
@@ -85,7 +85,7 @@
         "properties": {
           "name": { "type": "string" },
           "type": { "type": "string" },
-          "source": { "type": "string", "description": "数据来源，如 lixinger/api/news/announcement" },
+          "source": { "type": "string", "description": "数据来源，如 lixinger/market/announcement/filing_update" },
           "required": { "type": "boolean" },
           "fallback": { "type": "string" }
         },
@@ -98,7 +98,7 @@
       "properties": {
         "expression": {
           "type": "string",
-          "description": "规则表达式，可为 DSL 或可执行表达式"
+          "description": "规则表达式，支持安全 AST 求值"
         },
         "thresholds": {
           "type": "object",
@@ -107,6 +107,7 @@
             "oneOf": [
               { "type": "number" },
               { "type": "string" },
+              { "type": "boolean" },
               { "type": "array", "items": { "type": ["number", "string"] } }
             ]
           }
@@ -187,7 +188,7 @@
           "source": {
             "type": "string",
             "enum": ["announcement", "news", "market_anomaly", "filing_update", "manual"],
-            "description": "标准源枚举。命令层输入需先按 templates/event-source-taxonomy.json 做归一化与映射：如 announcement_update→announcement，且 announcement 可兼容触发 filing_update 规则。"
+            "description": "标准源枚举。命令层输入需先按 templates/event-source-taxonomy.json 做归一化与映射。"
           },
           "event_type": { "type": "string" },
           "action": {
@@ -196,7 +197,7 @@
           },
           "debounce": {
             "type": "string",
-            "description": "去抖窗口，如 2h"
+            "description": "去抖窗口，如 2h / 4h / 24h"
           }
         },
         "additionalProperties": false
@@ -206,8 +207,22 @@
       "type": "array",
       "minItems": 1,
       "items": {
-        "type": "string",
-        "description": "风险解除或规则失效条件"
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "风险解除表达式（支持 for Nd 持续窗口）或事件标识"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expr": { "type": "string" },
+              "sustain_days": { "type": "integer", "minimum": 1 },
+              "event_flag": { "type": "string" },
+              "description": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "output_contract": {
@@ -252,6 +267,21 @@
         "last_validated_at": { "type": "string", "format": "date" }
       },
       "additionalProperties": false
+    },
+    "legacy_parity_refs": {
+      "type": "array",
+      "description": "与 skills/legacy/* 能力单元的映射关系",
+      "items": {
+        "type": "object",
+        "required": ["capability_id", "risk_dimension", "legacy_skill_path", "legacy_capability_unit"],
+        "properties": {
+          "capability_id": { "type": "string" },
+          "risk_dimension": { "type": "string" },
+          "legacy_skill_path": { "type": "string" },
+          "legacy_capability_unit": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
     },
     "extensions": {
       "type": "object",

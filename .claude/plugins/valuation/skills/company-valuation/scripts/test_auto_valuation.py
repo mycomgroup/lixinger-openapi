@@ -39,6 +39,11 @@ from auto_valuation import (
 # vc_model lives in a sibling skill directory
 _VC_SCRIPTS_DIR = _SCRIPTS_DIR.parent.parent.parent / "vc-startup-model" / "scripts"
 sys.path.insert(0, str(_VC_SCRIPTS_DIR))
+import sys as _sys
+from pathlib import Path as _P
+for _d in [_P(__file__).resolve().parents[2] / 'vc-startup-model/scripts', _P(__file__).resolve().parents[2] / 'peer-analysis/scripts', _P(__file__).resolve().parents[3]]:
+    if str(_d) not in _sys.path:
+        _sys.path.insert(0, str(_d))
 from vc_model import calc_vc_method, calc_first_chicago
 
 # ---------------------------------------------------------------------------

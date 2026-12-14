@@ -13,6 +13,12 @@
   },
   "inputs_required": [
     {
+      "name": "pledge_ratio_controller",
+      "type": "number",
+      "source": "lixinger",
+      "required": true
+    },
+    {
       "name": "pledge_warning_announcement",
       "type": "boolean",
       "source": "announcement",
@@ -26,9 +32,10 @@
     }
   ],
   "logic": {
-    "expression": "pledge_warning_announcement == true || price_return_5d < -0.12",
+    "expression": "pledge_warning_announcement == true || (pledge_ratio_controller >= 0.30 && price_return_5d < -0.12)",
     "thresholds": {
-      "price_return_5d": -0.12
+      "price_return_5d": -0.12,
+      "pledge_ratio_controller": 0.3
     },
     "lookback_window": "5d",
     "trigger_mode": "event",

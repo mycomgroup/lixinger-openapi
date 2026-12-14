@@ -15,8 +15,8 @@ on:
       - master
 
 jobs:
-  validate-rules:
-    name: Validate & Lint Risk Rules
+  validate-and-test:
+    name: Validate, Lint & Test Risk Monitor
     runs-on: ubuntu-latest
 
     steps:
@@ -29,17 +29,21 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install jsonschema
+        run: pip install jsonschema pytest
 
-      - name: Schema validation
+      - name: Gate 1 - Schema validation (single source of truth)
         run: python .claude/plugins/risk-monitor/skills/risk-signal-engine/scripts/validate_rules.py
 
-      - name: Semantic lint
+      - name: Gate 2 - Semantic, AST & Feature Registry lint
         run: python .claude/plugins/risk-monitor/skills/risk-signal-engine/scripts/lint_rules.py
+
+      - name: Gate 3-5 - Fixtures, State Lifecycle & E2E Pipeline tests
+        run: pytest -v .claude/plugins/risk-monitor/tests/
 
       - name: Validation report
         if: always()
         run: |
-          echo "## Risk Rules Validation Report" >> $GITHUB_STEP_SUMMARY
-          echo "- Schema validation: completed" >> $GITHUB_STEP_SUMMARY
-          echo "- Semantic lint: completed" >> $GITHUB_STEP_SUMMARY
+          echo "## Risk Monitor CI Report" >> $GITHUB_STEP_SUMMARY
+          echo "- Gate 1 (Schema validation): completed" >> $GITHUB_STEP_SUMMARY
+          echo "- Gate 2 (AST & Feature Registry lint): completed" >> $GITHUB_STEP_SUMMARY
+          echo "- Gate 3-5 (Fixtures + State Machine + E2E pytest): completed" >> $GITHUB_STEP_SUMMARY
