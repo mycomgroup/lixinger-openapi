@@ -445,13 +445,21 @@ def compute_fragility_score(payload: Dict[str, Any]) -> Tuple[Dict[str, float], 
             and points.get("ocf_ni_risk", 0.0) >= 45.0
         ):
             severe_floor = max(severe_floor, 70.0)
-    elif (
-        profile not in ("FINANCIAL", "DEFENSE_SEASONAL")
-        and raw_csd is not None and raw_csd < 0.25
-        and raw_debt is not None and raw_debt >= 78.0
-        and points.get("ocf_ni_risk", 0.0) >= 45.0
-    ):
-        severe_floor = max(severe_floor, 70.0)
+    elif profile not in ("FINANCIAL", "DEFENSE_SEASONAL"):
+        raw_ni = _num(raw_sig, "net_income_ltm")
+        raw_ocf = _num(raw_sig, "ocf_ltm")
+        if (
+            raw_csd is not None and raw_csd < 0.25
+            and raw_debt is not None and raw_debt >= 78.0
+            and points.get("ocf_ni_risk", 0.0) >= 45.0
+        ):
+            severe_floor = max(severe_floor, 70.0)
+        # Extreme balance-sheet insolvency guard (v2.6): debt >= 90% + net loss
+        if raw_debt is not None and raw_debt >= 90.0 and raw_ni is not None and raw_ni < 0:
+            if raw_ocf is not None and raw_ocf < 0 and raw_csd is not None and raw_csd < 0.50:
+                severe_floor = max(severe_floor, 70.0)
+            else:
+                severe_floor = max(severe_floor, 56.0)
 
     uncertainty_penalty = float((payload.get("data_quality") or {}).get("uncertainty_penalty", 0.0) or 0.0)
     fragility = clamp(max(weighted + chain_amplifier - mitigants_credit + uncertainty_penalty, severe_floor))

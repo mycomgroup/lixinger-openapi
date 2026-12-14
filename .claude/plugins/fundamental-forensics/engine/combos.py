@@ -34,7 +34,7 @@ def compute_combo_score(
         bonus += 8.0
 
     # 3. Goodwill impairment pressure (v1 rule revived + accounting-loss / liquidity stress alignment)
-    if _s("goodwill_risk") >= 55.0 and (_s("ocf_ni_risk") >= 45.0 or _s("cash_short_debt_risk") >= 75.0):
+    if _s("goodwill_risk") >= 55.0 and (_s("ocf_ni_risk") >= 45.0 or _s("cash_short_debt_risk") >= 75.0 or (_s("goodwill_risk") >= 100.0 and _s("debt_assets_risk") >= 80.0)):
         triggers.append("impairment_pressure_combo")
         bonus += 8.0
 

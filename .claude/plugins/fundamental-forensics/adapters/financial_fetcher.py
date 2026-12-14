@@ -523,7 +523,7 @@ def assemble_forensics_input(
         "cash_to_short_debt": (
             round(cash / short_debt, 3)
             if (cash is not None and short_debt > 0)
-            else (9.99 if (cash is not None and cash > 0 and has_st_debt_field) else None)
+            else (9.99 if (cash is not None and cash > 0 and (has_st_debt_field or tl is not None)) else None)
         ),
         "cash_to_assets_pct": (
             round(cash / ta * 100.0, 2) if (cash is not None and ta is not None and ta > 0) else None
