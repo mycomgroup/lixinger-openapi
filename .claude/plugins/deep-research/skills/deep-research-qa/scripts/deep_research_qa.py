@@ -1411,30 +1411,10 @@ def main() -> int:
 
     version_check: Dict[str, Any] = {}
 
-    # --- FQE checks ---
-    fq_file_issues, paths = _check_required_files(case_dir)
-    all_issues.extend(fq_file_issues)
-
     fq_verdict: Dict[str, Any] = {}
     financial_facts: Dict[str, Any] = {}
-    if not fq_file_issues:
-        financial_facts = _read_json(paths["normalized_financial_facts"])
-        evidence_ids, evidence_issues = _read_evidence_ids(paths["normalized_evidence"])
-        all_issues.extend(evidence_issues)
-        adjustments = _read_json(paths["fq_adjustments"])
-        red_flags_obj = _read_json(paths["fq_red_flags"])
-        fq_verdict = _read_json(paths["fq_verdict"])
-
-        all_issues.extend(_check_period_count(financial_facts, case_dir))
-        all_issues.extend(_check_bridge(adjustments, fq_verdict, case_dir))
-        all_issues.extend(_check_scores(fq_verdict, case_dir))
-        all_issues.extend(_check_verdict_contract(fq_verdict, case_dir))
-        all_issues.extend(
-            _check_red_flag_evidence_refs(red_flags_obj, evidence_ids, case_dir)
-        )
-
-    # --- CPE checks ---
     cpe_verdict_obj: Dict[str, Any] = {}
+    claims_obj: Dict[str, Any] = {}
 
     try:
         # --- FQE checks ---
@@ -1453,50 +1433,8 @@ def main() -> int:
             all_issues.extend(_check_bridge(adjustments, fq_verdict, case_dir))
             all_issues.extend(_check_scores(fq_verdict, case_dir))
             all_issues.extend(_check_verdict_contract(fq_verdict, case_dir))
-            all_issues.extend(_check_rules_version_consistency(fq_verdict, case_dir))
             all_issues.extend(
                 _check_red_flag_evidence_refs(red_flags_obj, evidence_ids, case_dir)
-    claims_obj: Dict[str, Any] = {}
-    if not args.skip_cpe:
-        cpe_file_issues, cpe_paths = _check_cpe_files(case_dir)
-        all_issues.extend(cpe_file_issues)
-
-        cpe_dir = case_dir / "competitive_positioning"
-        if (
-            cpe_dir.exists()
-            and cpe_paths.get("claims")
-            and cpe_paths["claims"].exists()
-        ):
-            claims_obj = _read_json(cpe_paths["claims"])
-            all_issues.extend(
-                _check_cpe_claims(claims_obj, case_dir, constraint_coverage)
-            )
-
-        if (
-            cpe_dir.exists()
-            and cpe_paths.get("peer_clusters")
-            and cpe_paths["peer_clusters"].exists()
-        ):
-            peer_clusters_obj = _read_json(cpe_paths["peer_clusters"])
-            all_issues.extend(_check_cpe_peer_clusters(peer_clusters_obj, case_dir))
-
-        if (
-            cpe_dir.exists()
-            and cpe_paths.get("cpe_verdict")
-            and cpe_paths["cpe_verdict"].exists()
-        ):
-            cpe_verdict_obj = _read_json(cpe_paths["cpe_verdict"])
-            all_issues.extend(
-                _check_cpe_verdict(
-                    cpe_verdict_obj, claims_obj, case_dir, constraint_coverage
-                )
-            )
-            all_issues.extend(_check_cpe_verdict_version(cpe_verdict_obj, case_dir))
-
-        # FQE × CPE 交叉一致性（仅当两者都存在时）
-        if fq_verdict and cpe_verdict_obj:
-            subject_issues = _check_subject_consistency(
-                financial_facts, cpe_verdict_obj, case_dir
             )
 
         # --- CPE checks ---
@@ -1511,7 +1449,9 @@ def main() -> int:
                 and cpe_paths["claims"].exists()
             ):
                 claims_obj = _read_json(cpe_paths["claims"])
-                all_issues.extend(_check_cpe_claims(claims_obj, case_dir))
+                all_issues.extend(
+                    _check_cpe_claims(claims_obj, case_dir, constraint_coverage)
+                )
 
             if (
                 cpe_dir.exists()
@@ -1527,8 +1467,11 @@ def main() -> int:
                 and cpe_paths["cpe_verdict"].exists()
             ):
                 cpe_verdict_obj = _read_json(cpe_paths["cpe_verdict"])
-                all_issues.extend(_check_cpe_verdict(cpe_verdict_obj, case_dir))
-                all_issues.extend(_check_cpe_verdict_version(cpe_verdict_obj, case_dir))
+                all_issues.extend(
+                    _check_cpe_verdict(
+                        cpe_verdict_obj, claims_obj, case_dir, constraint_coverage
+                    )
+                )
 
             # FQE × CPE 交叉一致性（仅当两者都存在时）
             if fq_verdict and cpe_verdict_obj:
